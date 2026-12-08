@@ -1,0 +1,39 @@
+groups:
+  - name: inventory
+    rules:
+      - alert: LowStock
+        expr: (inventory_item_quantity <= inventory_item_reorder_level) and (inventory_item_quantity > 0)
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.name }} ({{ $labels.sku }}) is low: {{ $value }} left"
+
+      - alert: OutOfStock
+        expr: inventory_item_quantity == 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.name }} ({{ $labels.sku }}) is out of stock"
+
+      - alert: InventoryServiceDown
+        expr: up{job="inventory"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "inventory-service is not being scraped"
+
+      - alert: AlertServiceDown
+        expr: up{job="alerts"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "alert-service is not being scraped"
+
+      - alert: AlertPollFailing
+        expr: increase(alert_poll_failures_total[2m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "alert-service failed to reach Prometheus"

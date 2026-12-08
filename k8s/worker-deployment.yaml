@@ -62,6 +62,11 @@ spec:
                 configMapKeyRef:
                   name: app-config
                   key: INVENTORY_URL
+            - name: PROMETHEUS_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: app-config
+                  key: PROMETHEUS_URL
             - name: POLL_INTERVAL_MS
               valueFrom:
                 configMapKeyRef:

@@ -12,6 +12,7 @@
     image_tag: "{{ lookup('env', 'BUILD_NUMBER') | default('latest', true) }}"
     dockerhub_username: "{{ lookup('env', 'DOCKERHUB_USERNAME') | default('mohadevv', true) }}"
     k8s_dir: "{{ playbook_dir }}/../../k8s"
+    prometheus_k8s_dir: "{{ playbook_dir }}/../../prometheus/k8s"
     namespace: "default"
     rollout_timeout: "120s"
 
@@ -85,6 +86,44 @@
       ansible.builtin.command: kubectl apply -f {{ k8s_dir }}/client-cluster-ip-service.yaml -n {{ namespace }}
       register: cli_svc_out
       changed_when: "'configured' in cli_svc_out.stdout or 'created' in cli_svc_out.stdout"
+
+    - name: Apply Frontend NodePort Service (client-nodeport-service)
+      ansible.builtin.command: kubectl apply -f {{ k8s_dir }}/client-nodeport-service.yaml -n {{ namespace }}
+      register: cli_np_out
+      changed_when: "'configured' in cli_np_out.stdout or 'created' in cli_np_out.stdout"
+
+    # ------------------------------------------------------------
+    # 3b. Apply Prometheus & Grafana Monitoring Stack
+    # ------------------------------------------------------------
+    - name: Apply Prometheus ConfigMap (prom-config)
+      ansible.builtin.command: kubectl apply -f {{ prometheus_k8s_dir }}/prometheus-configmap.yaml -n {{ namespace }}
+      register: prom_cm_out
+      changed_when: "'configured' in prom_cm_out.stdout or 'created' in prom_cm_out.stdout"
+
+    - name: Apply Grafana Datasources ConfigMap (grafana-datasources)
+      ansible.builtin.command: kubectl apply -f {{ prometheus_k8s_dir }}/grafana-datasources-configmap.yaml -n {{ namespace }}
+      register: graf_cm_out
+      changed_when: "'configured' in graf_cm_out.stdout or 'created' in graf_cm_out.stdout"
+
+    - name: Apply Prometheus NodePort Service (prometheus)
+      ansible.builtin.command: kubectl apply -f {{ prometheus_k8s_dir }}/prometheus-service.yaml -n {{ namespace }}
+      register: prom_svc_out
+      changed_when: "'configured' in prom_svc_out.stdout or 'created' in prom_svc_out.stdout"
+
+    - name: Apply Grafana NodePort Service (grafana)
+      ansible.builtin.command: kubectl apply -f {{ prometheus_k8s_dir }}/grafana-service.yaml -n {{ namespace }}
+      register: graf_svc_out
+      changed_when: "'configured' in graf_svc_out.stdout or 'created' in graf_svc_out.stdout"
+
+    - name: Apply Prometheus Deployment
+      ansible.builtin.command: kubectl apply -f {{ prometheus_k8s_dir }}/prometheus-deployment.yaml -n {{ namespace }}
+      register: prom_dep_out
+      changed_when: "'configured' in prom_dep_out.stdout or 'created' in prom_dep_out.stdout"
+
+    - name: Apply Grafana Deployment
+      ansible.builtin.command: kubectl apply -f {{ prometheus_k8s_dir }}/grafana-deployment.yaml -n {{ namespace }}
+      register: graf_dep_out
+      changed_when: "'configured' in graf_dep_out.stdout or 'created' in graf_dep_out.stdout"
 
     # ------------------------------------------------------------
     # 4. Apply Deployments
@@ -176,6 +215,14 @@
 
     - name: Wait for Client Deployment Rollout (3 replicas)
       ansible.builtin.command: kubectl rollout status deployment/client-deployment -n {{ namespace }} --timeout={{ rollout_timeout }}
+      changed_when: false
+
+    - name: Wait for Prometheus Deployment Rollout
+      ansible.builtin.command: kubectl rollout status deployment/prometheus -n {{ namespace }} --timeout={{ rollout_timeout }}
+      changed_when: false
+
+    - name: Wait for Grafana Deployment Rollout
+      ansible.builtin.command: kubectl rollout status deployment/grafana -n {{ namespace }} --timeout={{ rollout_timeout }}
       changed_when: false
 
     # ------------------------------------------------------------

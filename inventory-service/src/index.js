@@ -8,7 +8,7 @@ app.use(cors());
 app.use(express.json());
 
 // ---------- Prometheus metrics ----------
-client.collectDefaultMetrics({ prefix: 'inventory_' });
+client.collectDefaultMetrics();
 
 const httpDuration = new client.Histogram({
   name: 'inventory_http_request_duration_seconds',
@@ -19,6 +19,17 @@ const httpDuration = new client.Histogram({
 const totalItems = new client.Gauge({ name: 'inventory_items_total', help: 'Number of distinct items' });
 const lowStockItems = new client.Gauge({ name: 'inventory_low_stock_items', help: 'Items at or below reorder level' });
 const stockValue = new client.Gauge({ name: 'inventory_stock_value', help: 'Total stock value' });
+// Per-item gauges so Prometheus can alert on a specific item
+const itemQuantity = new client.Gauge({
+  name: 'inventory_item_quantity',
+  help: 'Current quantity per item',
+  labelNames: ['sku', 'name'],
+});
+const itemReorderLevel = new client.Gauge({
+  name: 'inventory_item_reorder_level',
+  help: 'Reorder level per item',
+  labelNames: ['sku', 'name'],
+});
 const stockMovements = new client.Counter({
   name: 'inventory_stock_movements_total',
   help: 'Stock adjustments',
@@ -42,6 +53,15 @@ async function refreshGauges() {
   totalItems.set(rows[0].total);
   lowStockItems.set(rows[0].low);
   stockValue.set(rows[0].value);
+
+  // reset() drops series for deleted/renamed items so their alerts can resolve
+  const items = await pool.query('SELECT sku, name, quantity, reorder_level FROM items');
+  itemQuantity.reset();
+  itemReorderLevel.reset();
+  for (const i of items.rows) {
+    itemQuantity.set({ sku: i.sku, name: i.name }, i.quantity);
+    itemReorderLevel.set({ sku: i.sku, name: i.name }, i.reorder_level);
+  }
 }
 
 const wrap = (fn) => (req, res) =>

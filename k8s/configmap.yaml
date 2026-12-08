@@ -9,5 +9,6 @@ data:
   DB_PORT: "5432"
   DB_NAME: "inventory"
   INVENTORY_URL: "http://server-cluster-ip-service:3000"
+  PROMETHEUS_URL: "http://prometheus:9090"
   POLL_INTERVAL_MS: "15000"
   WEBHOOK_URL: ""

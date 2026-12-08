@@ -105,6 +105,8 @@ pipeline {
                         kubectl rollout status deployment/server-deployment --timeout=120s
                         kubectl rollout status deployment/worker-deployment --timeout=120s
                         kubectl rollout status deployment/client-deployment --timeout=120s
+                        kubectl rollout status deployment/prometheus --timeout=120s
+                        kubectl rollout status deployment/grafana --timeout=120s
 
                         echo "--- Current Pods ---"
                         kubectl get pods -l app=smart-inventory -o wide

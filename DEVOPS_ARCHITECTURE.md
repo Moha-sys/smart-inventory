@@ -171,6 +171,9 @@ smart-inventory/
 │       ├── setup-environment.yml           # Host provisioning (Docker, kubectl, Ingress)
 │       └── deploy-k8s.yml                  # Automated K8s deployment & rollout playbook
 │
+├── prometheus/k8s/                         # Prometheus + Grafana manifests (NodePorts 30091 / 30301)
+├── terraform/                              # AWS infrastructure (VPC, EC2 + K3s, S3)
+│
 ├── frontend/                               # React + Vite client
 ├── inventory-service/                      # Node.js + Express + Postgres backend
 └── alert-service/                          # Node.js alert poller & webhook service
@@ -400,3 +403,75 @@ kubectl rollout undo deployment/server-deployment
 # Inspect recent cluster events
 kubectl get events --sort-by=.metadata.creationTimestamp
 ```
+
+---
+
+## 7. Observability: Prometheus & Grafana
+
+Monitoring runs inside the same cluster and is defined in `prometheus/k8s/`.
+
+```mermaid
+flowchart LR
+    Inv["inventory-service<br/>:3000/metrics"] --> Prom["Prometheus<br/>scrape 5s, retention 7d<br/>NodePort 30091"]
+    Alt["alert-service<br/>:3001/metrics"] --> Prom
+    Prom --> Graf["Grafana<br/>NodePort 30301"]
+    Prom -->|"/api/v1/alerts"| Alt
+    Alt --> UI["Dashboard alerts tab"]
+```
+
+| Component | Details |
+| :--- | :--- |
+| Scrape jobs | `inventory` (`inventory-service:3000/metrics`) and `alerts` (`alert-service:3001/metrics`), every 5 seconds |
+| Alert rules | `LowStock` (warning), `OutOfStock`, `InventoryServiceDown`, `AlertServiceDown`, `AlertPollFailing` (critical) |
+| Business metrics | `inventory_items_total`, `inventory_low_stock_items`, `inventory_stock_value`, `inventory_item_quantity`, `inventory_item_reorder_level`, `inventory_stock_movements_total`, `inventory_http_request_duration_seconds` |
+| Grafana | Prometheus datasource provisioned from a ConfigMap; default login `admin` / `admin` (change it) |
+
+The monitoring stack is automatically deployed by `ansible/playbooks/deploy-k8s.yml`, or can be applied standalone:
+
+```bash
+kubectl apply -f prometheus/k8s/
+kubectl get pods,svc -l app=smart-inventory
+```
+
+> Prometheus and Grafana use `emptyDir` volumes, so metrics history and Grafana dashboards are lost when their pods are recreated.
+
+---
+
+## 8. Infrastructure as Code: Terraform & AWS Deployment
+
+The `terraform/` folder provisions the cloud environment the platform runs on. Full guide: [`terraform/README.md`](terraform/README.md).
+
+```mermaid
+flowchart TD
+    classDef aws fill:#ff9900,stroke:#fff,color:#000;
+    classDef net fill:#1e3a8a,stroke:#60a5fa,color:#fff;
+    classDef app fill:#059669,stroke:#34d399,color:#fff;
+
+    Dev([Engineer]) -->|"terraform apply"| TF[Terraform]
+    TF --> VPC
+    subgraph VPC ["VPC 10.0.0.0/16"]
+        IGW[Internet Gateway]:::net --> RT[Route Table]:::net
+        subgraph Sub ["Public Subnet 10.0.1.0/24"]
+            SG{{Security Group}}:::net
+            EC2["EC2 Ubuntu 24.04 t3.small<br/>Docker + K3s + hostPath PV dir"]:::app
+        end
+        RT --> SG --> EC2
+    end
+    TF --> S3[(S3 backups bucket)]:::aws
+    EC2 -->|"Ansible: setup-environment + deploy-k8s"| Pods["Smart Inventory pods<br/>(client x3, server x3, worker, postgres)"]:::app
+```
+
+| Layer | Resource | Notes |
+| :--- | :--- | :--- |
+| Network | `aws_vpc`, `aws_subnet`, `aws_internet_gateway`, `aws_route_table` | `10.0.0.0/16` VPC, `10.0.1.0/24` public subnet in `us-east-1a` |
+| Firewall | `aws_security_group` | Inbound 22, 80, 443, 8080 and NodePorts 30000-32767; all outbound |
+| Compute | `aws_instance` + `aws_key_pair` | Latest Ubuntu 24.04 AMI, `t3.small`, 20 GB gp3, SSH key `~/.ssh/smart-inventory-key.pub` |
+| Bootstrap | `user_data` | Installs Docker and K3s (Traefik disabled), creates the PostgreSQL hostPath directory |
+| Storage | `aws_s3_bucket` + public access block | Private bucket `smart-inventory-backups-<account-id>` |
+
+**How it fits the existing pipeline**
+
+1. `terraform apply` creates the network, server and bucket.
+2. The EC2 bootstrap leaves a ready K3s cluster with the same hostPath (`/home/moha/data/smart-inventory-postgres`) the PersistentVolume expects.
+3. On the server, `setup-environment.yml` installs the NGINX Ingress controller and `deploy-k8s.yml` applies the `k8s/` manifests (the playbook applies manifests from the local `k8s/` directory, so run it on the EC2 host).
+4. The application is reachable on `http://<ec2_public_ip>:30080` (NodePort) or `http://<ec2_public_ip>/` (Ingress).

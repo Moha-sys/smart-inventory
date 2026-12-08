@@ -62,6 +62,18 @@ curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3001/health || echo "O
 echo -n "   - K8s Client NodePort 30080          : "
 curl -s -o /dev/null -w "%{http_code}\n" http://localhost:30080/healthz || echo "Offline"
 
+echo -n "   - K8s Prometheus NodePort 30091      : "
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost:30091/-/ready || echo "Offline"
+
+echo -n "   - K8s Grafana NodePort 30301         : "
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost:30301/api/health || echo "Offline"
+
+echo -n "   - Compose Prometheus Port 9091       : "
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost:9091/-/ready || echo "Offline"
+
+echo -n "   - Compose Grafana Port 3003          : "
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3003/api/health || echo "Offline"
+
 echo ""
 echo -e "${GREEN}✔ All microservices, Kubernetes pods, and CI/CD pipelines are OPERATIONAL!${NC}"
 echo -e "${CYAN}==============================================================================${NC}"

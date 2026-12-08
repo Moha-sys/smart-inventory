@@ -51,15 +51,11 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     environment:
-      <<: *db-env
-      INVENTORY_URL: http://inventory-service:3000
-      POLL_INTERVAL_MS: ${POLL_INTERVAL_MS:-15000}
-      WEBHOOK_URL: ${WEBHOOK_URL:-}
+      PORT: "3001"
+      PROMETHEUS_URL: http://prometheus:9090
     depends_on:
-      postgres:
-        condition: service_healthy
-      inventory-service:
-        condition: service_started
+      - prometheus
+      - inventory-service
     ports:
       - "3001:3001"
 
@@ -75,5 +71,36 @@ services:
     ports:
       - "${FRONTEND_PORT:-8080}:80"
 
+  prometheus:
+    image: prom/prometheus:latest
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --web.enable-lifecycle
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules.yml:/etc/prometheus/rules.yml:ro
+      - promdata:/prometheus
+    ports:
+      - "${PROMETHEUS_PORT:-9091}:9090"
+
+  grafana:
+    image: grafana/grafana:latest
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+    volumes:
+      - ./prometheus/grafana-datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
+      - grafdata:/var/lib/grafana
+    depends_on:
+      - prometheus
+    ports:
+      - "${GRAFANA_PORT:-3003}:3000"
+
 volumes:
   pgdata:
+  promdata:
+  grafdata:
